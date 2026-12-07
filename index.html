@@ -13,7 +13,74 @@
 <footer class="footer"><div class="shell footerrow"><div><a class="brand" href="#home"><span class="logo">🧿</span><span><strong>beadoodle</strong><small>tiny beads, big personality</small></span></a><p>Handmade beaded keychains, customised with the colours and little details that feel like you.</p></div><nav class="foot-nav"><a href="#catalog">Shop</a><a href="#custom">Custom orders</a><a href="mailto:hello@beadoodle.example">Contact</a></nav></div><div class="shell mini">© <span id="year"></span> Beadoodle · Handmade with care</div></footer>
 <nav class="mobile-nav"><a href="#home"><span>⌂</span>Home</a><a href="#catalog"><span>◇</span>Shop</a><a href="#custom"><span>✿</span>Custom</a><a href="#" id="mobileCart"><span>♡</span>Bag <b id="mobileCount">0</b></a></nav>
 <div class="veil" id="cartVeil" hidden><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle"><div class="drawer-head"><h2 id="cartTitle">Your bag</h2><button class="close" id="closeCart" aria-label="Close bag">×</button></div><div id="cartContent"><div class="cart-list" id="cartItems"></div><div class="total"><span>Subtotal</span><span id="subtotal">RM 0.00</span></div><p class="mini">Delivery details and any delivery fee will be confirmed with you after your order.</p><h3>Your details</h3><form class="form" id="checkout"><label class="span2">Your name<input id="customerName" autocomplete="name" required></label><label>WhatsApp / phone<input id="customerPhone" autocomplete="tel" required></label><label>Email (optional)<input id="customerEmail" type="email" autocomplete="email"></label><label class="span2">Delivery address<textarea id="customerAddress" autocomplete="street-address" required></textarea></label><label class="span2">Personalisation / order note<textarea id="customerNote" placeholder="Colour requests, letter beads, or a gift note"></textarea></label><button class="btn primary" type="submit">Place order · <span id="checkoutTotal">RM 0.00</span></button></form><p class="privacy">Your order details are used to fulfil this purchase. Payment is arranged with Beadoodle after we confirm your order. No card details are collected here.</p></div><div class="confirmation" id="confirmation" hidden><div class="tick">✿</div><h2>Order received!</h2><p id="confirmationText">Thank you — your Beadoodle order is recorded.</p><button class="btn primary" id="continueShopping">Keep browsing</button></div></aside></div><div class="toast" id="toast" role="status" hidden></div>
-<script src="./supabase-config.js"></script><script src="./backend.js"></script><script>
+<script>
+// Browser-safe Supabase project settings. Keep secret/service_role keys out of this file.
+window.BEADOODLE_SUPABASE = {
+  url: "https://doyzkpoawxlnjnnvbjcu.supabase.co",
+  anonKey: "sb_publishable_eGXtraoX265FVa5m0vo6-A_4G3GUSDa"
+};
+
+</script>
+<script>
+/* Beadoodle Supabase REST adapter. Table access is restricted by supabase-schema.sql RLS. */
+(() => {
+  const cfg = window.BEADOODLE_SUPABASE || {};
+  const root = String(cfg.url || "").replace(/\/$/, "");
+  const key = String(cfg.anonKey || "");
+  const ready = /^https:\/\/.+\.supabase\.co$/.test(root) && key.length > 20;
+  const sessionKey = "beadoodle_owner_session_v1";
+  const readSession = () => { try { return JSON.parse(sessionStorage.getItem(sessionKey) || "null"); } catch { return null; } };
+  const writeSession = value => sessionStorage.setItem(sessionKey, JSON.stringify(value));
+  async function ownerSession() {
+    let session = readSession();
+    if (!session?.access_token) throw new Error("Please sign in to the Seller Centre.");
+    if (session.refresh_token && session.expires_at && session.expires_at * 1000 < Date.now() + 60000) {
+      const response = await fetch(`${root}/auth/v1/token?grant_type=refresh_token`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
+      const data = await response.json();
+      if (!response.ok) { sessionStorage.removeItem(sessionKey); throw new Error(data.msg || data.message || "Your session expired. Please sign in again."); }
+      writeSession(data);
+      session = data;
+    }
+    return session;
+  }
+  async function request(path, { method = "GET", body, owner = false, prefer } = {}) {
+    if (!ready) throw new Error("Online order storage is not configured yet.");
+    const session = owner ? await ownerSession() : null;
+    const headers = { apikey: key, Authorization: `Bearer ${session?.access_token || key}` };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (prefer) headers.Prefer = prefer;
+    const response = await fetch(`${root}/rest/v1/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await response.text();
+    if (!response.ok) {
+      let message = text;
+      try { message = JSON.parse(text).message || JSON.parse(text).error_description || text; } catch {}
+      throw new Error(message || `Supabase returned ${response.status}.`);
+    }
+    return text ? JSON.parse(text) : null;
+  }
+  window.beadoodleBackend = {
+    ready,
+    configured: () => ready,
+    signedIn: () => Boolean(readSession()?.access_token),
+    async signIn(email, password) {
+      if (!ready) throw new Error("Add your Supabase project settings first.");
+      const response = await fetch(`${root}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.msg || data.message || data.error_description || "Sign-in failed.");
+      writeSession(data);
+    },
+    signOut() { sessionStorage.removeItem(sessionKey); },
+    listPublicProducts() { return request("products?select=*&status=eq.Active&order=created.desc"); },
+    listOwnerProducts() { return request("products?select=*&order=created.desc", { owner: true }); },
+    listOrders() { return request("orders?select=*&order=created.desc", { owner: true }); },
+    addOrder(order) { return request("orders", { method: "POST", body: order, prefer: "return=minimal" }); },
+    upsertOrder(order) { return request("orders?on_conflict=id", { method: "POST", body: order, owner: true, prefer: "resolution=merge-duplicates,return=minimal" }); },
+    updateOrder(id, changes) { return request(`orders?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: changes, owner: true, prefer: "return=minimal" }); },
+    upsertProduct(product) { return request("products?on_conflict=id", { method: "POST", body: product, owner: true, prefer: "resolution=merge-duplicates,return=minimal" }); }
+  };
+})();
+
+</script><script>
 const ORDER_KEY='beadoodle_private_orders_v1',PRODUCT_KEY='beadoodle_private_products_v1',CART_KEY='beadoodle_customer_cart_v1';let cloudProducts=null;const designs=[{id:'bd-daisy',name:'Daisy Daydream',category:'Flower friends',price:16,description:'A sunny daisy charm with a mix of soft pastel beads.',emoji:'🌼',tone:'sun'},{id:'bd-cherry',name:'Cherry Sweetheart',category:'Fruit & treats',price:18,description:'Cherry red details, cute hearts, and a little sweetness.',emoji:'🍒',tone:'rose'},{id:'bd-bloom',name:'Pastel Bloom',category:'Flower friends',price:17,description:'A gentle pastel strand with tiny flower accents.',emoji:'🌸',tone:'lav'},{id:'bd-smile',name:'Happy Face Mix',category:'Happy things',price:15,description:'A cheerful smiley charm for your everyday keys.',emoji:'😊',tone:'mint'},{id:'bd-strawberry',name:'Strawberry Picnic',category:'Fruit & treats',price:18,description:'A berry cute strawberry charm in pink and red.',emoji:'🍓',tone:'peach'},{id:'bd-stars',name:'Little Star',category:'Happy things',price:16,description:'Dreamy colours and a starry little sparkle.',emoji:'⭐',tone:'sky'}];let cart=load(CART_KEY),category='All',toastTimer;const $=id=>document.getElementById(id);function load(k){try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch{return []}}function saveCart(){localStorage.setItem(CART_KEY,JSON.stringify(cart))}function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function cash(v){return 'RM '+Number(v||0).toFixed(2)}function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2200)}function products(){if(window.beadoodleBackend?.ready){if(cloudProducts===null)return [];return cloudProducts.map(p=>({id:p.id,name:p.name,category:p.category||'Beaded keychains',price:Number(p.price),description:p.description||'Handmade Beadoodle keychain, made with care.',emoji:'🧿',tone:'mint'}))}let owner=load(PRODUCT_KEY).filter(p=>p.status==='Active');return owner.length?owner.map(p=>({id:p.id,name:p.name,category:p.category||'Beaded keychains',price:Number(p.price),description:p.description||'Handmade Beadoodle keychain, made with care.',emoji:'🧿',tone:'mint'})):designs}function draw(){const q=$('search').value.trim().toLowerCase();let list=products().filter(p=>(category==='All'||p.category===category)&&[p.name,p.category,p.description].join(' ').toLowerCase().includes(q));if($('sort').value==='low')list.sort((a,b)=>a.price-b.price);if($('sort').value==='high')list.sort((a,b)=>b.price-a.price);$('categories').innerHTML=['All',...new Set(products().map(p=>p.category))].map(c=>'<button class="chip '+(category===c?'active':'')+'" data-category="'+esc(c)+'">'+esc(c)+'</button>').join('');$('products').innerHTML=list.map(p=>'<article class="card"><div class="product-art '+esc(p.tone)+'"><span class="pill">Handmade ✿</span><span class="emoji">'+esc(p.emoji)+'</span></div><h3>'+esc(p.name)+'</h3><p>'+esc(p.description)+'</p><div class="price-row"><span class="price">'+cash(p.price)+'</span><button class="add" data-add="'+esc(p.id)+'">＋ Add</button></div></article>').join('');$('empty').hidden=list.length>0;drawCart()}
 function drawCart(){const n=cart.reduce((s,x)=>s+x.quantity,0),total=cart.reduce((s,x)=>s+x.price*x.quantity,0);$('cartCount').textContent=n;$('mobileCount').textContent=n;$('subtotal').textContent=cash(total);$('checkoutTotal').textContent=cash(total);$('cartItems').innerHTML=cart.length?cart.map(x=>'<div class="cart-item"><div><strong>'+esc(x.name)+'</strong><small>'+cash(x.price)+' each</small></div><div class="quantity"><button data-qty="-1" data-id="'+esc(x.id)+'" aria-label="Remove one '+esc(x.name)+'">−</button><strong>'+x.quantity+'</strong><button data-qty="1" data-id="'+esc(x.id)+'" aria-label="Add one '+esc(x.name)+'">+</button></div></div>').join(''):'<div class="empty"><strong>Your bag is waiting for a little charm.</strong><p>Browse the collection and add a favourite.</p></div>';const disabled=!cart.length;$('checkout').querySelector('button[type=submit]').disabled=disabled;$('checkout').querySelector('button[type=submit]').style.opacity=disabled?'.55':'1'}function openCart(){ $('cartVeil').hidden=false;$('cartContent').hidden=false;$('confirmation').hidden=true;drawCart()}function closeCart(){ $('cartVeil').hidden=true}document.addEventListener('click',e=>{const add=e.target.closest('[data-add]'),q=e.target.closest('[data-qty]'),cat=e.target.closest('[data-category]');if(add){const p=products().find(x=>x.id===add.dataset.add);if(!p)return;const old=cart.find(x=>x.id===p.id);old?old.quantity++:cart.push({id:p.id,name:p.name,price:Number(p.price),quantity:1});saveCart();drawCart();toast('Added to your bag')}if(q){const item=cart.find(x=>x.id===q.dataset.id);if(item){item.quantity+=Number(q.dataset.qty);if(item.quantity<1)cart=cart.filter(x=>x.id!==item.id);saveCart();drawCart()}}if(cat){category=cat.dataset.category;draw()}});$('search').addEventListener('input',draw);$('sort').addEventListener('change',draw);$('openCart').addEventListener('click',openCart);$('mobileCart').addEventListener('click',e=>{e.preventDefault();openCart()});$('closeCart').addEventListener('click',closeCart);$('cartVeil').addEventListener('click',e=>{if(e.target===$('cartVeil'))closeCart()});$('customBtn').addEventListener('click',()=>{openCart();$('customerNote').focus()});$('continueShopping').addEventListener('click',()=>{closeCart();document.querySelector('#catalog').scrollIntoView({behavior:'smooth'})});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCart()});
 $('checkout').addEventListener('submit',async e=>{e.preventDefault();if(!cart.length)return;const key='BD-'+Date.now().toString(36).slice(-6).toUpperCase()+'-'+Math.floor(Math.random()*90+10),itemText=cart.map(x=>x.name+' × '+x.quantity).join(', '),total=cart.reduce((s,x)=>s+x.price*x.quantity,0),order={id:key,code:key,date:new Date().toISOString().slice(0,10),customer:$('customerName').value.trim(),contact:$('customerPhone').value.trim(),email:$('customerEmail').value.trim(),address:$('customerAddress').value.trim(),line_items:cart.map(x=>({id:x.id,quantity:x.quantity})),items:itemText,quantity:cart.reduce((s,x)=>s+x.quantity,0),total,payment:'Pending',fulfillment:'Received',notes:$('customerNote').value.trim(),created:new Date().toISOString(),source:'Beadoodle customer shop'};if(window.beadoodleBackend?.ready){try{await window.beadoodleBackend.addOrder(order)}catch(err){toast('Could not send order: '+err.message);return}}else{const orders=load(ORDER_KEY);orders.unshift(order);localStorage.setItem(ORDER_KEY,JSON.stringify(orders))}cart=[];saveCart();$('confirmationText').textContent=window.beadoodleBackend?.ready?'Thank you, '+order.customer+'! Order '+key+' has been sent to Beadoodle. We will confirm payment and delivery with you.':'Preview only: order '+key+' is saved on this device. Beadoodle has not received it yet.';$('cartContent').hidden=true;$('confirmation').hidden=false;drawCart()});;$('year').textContent=new Date().getFullYear();draw();if(window.beadoodleBackend?.ready){window.beadoodleBackend.listPublicProducts().then(rows=>{cloudProducts=rows;draw()}).catch(err=>{cloudProducts=[];draw();toast('Catalog unavailable: '+err.message)})}
