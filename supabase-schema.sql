@@ -27,6 +27,8 @@ create table if not exists public.orders (
   total numeric(10,2) not null check (total >= 0),
   payment text not null default 'Pending' check (payment in ('Pending','Paid','Refunded')),
   fulfillment text not null default 'Received' check (fulfillment in ('Received','Making','Ready','Shipped','Completed','Cancelled')),
+  courier text not null default '',
+  tracking_number text not null default '',
   notes text not null default '',
   source text not null default 'Beadoodle customer shop',
   created timestamptz not null default now()
@@ -112,3 +114,20 @@ create policy "Owner can view Beadoodle orders" on public.orders
 drop policy if exists "Owner can update Beadoodle orders" on public.orders;
 create policy "Owner can update Beadoodle orders" on public.orders
   for update to authenticated using (true) with check (true);
+
+
+-- Customer order lookup: return only progress and shipment details for an exact order number.
+create or replace function public.beadoodle_lookup_order(p_code text)
+returns jsonb
+language sql
+security definer
+set search_path = ''
+stable
+as $$
+  select jsonb_build_object('code', o.code, 'fulfillment', o.fulfillment, 'courier', o.courier, 'tracking_number', o.tracking_number)
+  from public.orders as o
+  where upper(o.code) = upper(trim(p_code))
+  limit 1;
+$$;
+revoke all on function public.beadoodle_lookup_order(text) from public;
+grant execute on function public.beadoodle_lookup_order(text) to anon, authenticated;
