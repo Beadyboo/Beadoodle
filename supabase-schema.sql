@@ -87,7 +87,7 @@ alter table public.orders enable row level security;
 grant select on public.products to anon;
 grant insert on public.orders to anon;
 grant select, insert, update on public.products to authenticated;
-grant select, update on public.orders to authenticated;
+grant select, insert, update on public.orders to authenticated;
 
 drop policy if exists "Anyone can view active Beadoodle products" on public.products;
 create policy "Anyone can view active Beadoodle products" on public.products
@@ -111,6 +111,10 @@ create policy "Customers can submit pending Beadoodle orders" on public.orders
 drop policy if exists "Owner can view Beadoodle orders" on public.orders;
 create policy "Owner can view Beadoodle orders" on public.orders
   for select to authenticated using (true);
+
+drop policy if exists "Owner can add Beadoodle orders" on public.orders;
+create policy "Owner can add Beadoodle orders" on public.orders
+  for insert to authenticated with check (true);
 
 drop policy if exists "Owner can update Beadoodle orders" on public.orders;
 create policy "Owner can update Beadoodle orders" on public.orders
