@@ -100,12 +100,9 @@ create policy "Owner can manage Beadoodle products" on public.products
 drop policy if exists "Customers can submit pending Beadoodle orders" on public.orders;
 create policy "Customers can submit pending Beadoodle orders" on public.orders
   for insert to anon with check (
-    payment = 'Pending' and fulfillment = 'Received'
-    and source = 'Beadoodle customer shop'
-    and char_length(customer) between 1 and 120
-    and char_length(contact) between 3 and 80
-    and char_length(address) between 5 and 500
-    and quantity between 1 and 100 and total >= 0
+    payment = 'Pending'
+    and fulfillment = 'Received'
+
   );
 
 drop policy if exists "Owner can view Beadoodle orders" on public.orders;
