@@ -1,0 +1,2 @@
+[functions.beadoodle-owner-login]
+verify_jwt = false

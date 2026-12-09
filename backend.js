@@ -38,14 +38,13 @@
     ready,
     configured: () => ready,
     signedIn: () => Boolean(readSession()?.access_token),
-    async signIn(email, password) {
+    async signIn(username, password) {
       if (!ready) throw new Error("Add your Supabase project settings first.");
-      const response = await fetch(`${root}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+      const response = await fetch(`${root}/functions/v1/beadoodle-owner-login`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.msg || data.message || data.error_description || "Sign-in failed.");
       writeSession(data);
-    },
-    signOut() { sessionStorage.removeItem(sessionKey); },
+    },`r`n    signOut() { sessionStorage.removeItem(sessionKey); },
     listPublicProducts() { return request("products?select=*&status=eq.Active&order=created.desc"); },
     listOwnerProducts() { return request("products?select=*&order=created.desc", { owner: true }); },
     listOrders() { return request("orders?select=*&order=created.desc", { owner: true }); },
