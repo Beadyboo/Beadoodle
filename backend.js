@@ -44,12 +44,19 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.msg || data.message || data.error_description || "Sign-in failed.");
       writeSession(data);
-    },`r`n    signOut() { sessionStorage.removeItem(sessionKey); },
+    },
+    signOut() { sessionStorage.removeItem(sessionKey); },
     listPublicProducts() { return request("products?select=*&status=eq.Active&order=created.desc"); },
     listOwnerProducts() { return request("products?select=*&order=created.desc", { owner: true }); },
     listOrders() { return request("orders?select=*&order=created.desc", { owner: true }); },
     addOrder(order) { return request("orders", { method: "POST", body: order, prefer: "return=minimal" }); },
     upsertOrder(order) { return request("orders?on_conflict=id", { method: "POST", body: order, owner: true, prefer: "resolution=merge-duplicates,return=minimal" }); },
+    async deleteOrder(id) {
+      const deleted = await request(`orders?id=eq.${encodeURIComponent(id)}&stock_deducted=is.false&select=id`, {
+        method: "DELETE", owner: true, prefer: "return=representation"
+      });
+      if (deleted?.length !== 1) throw new Error("Order was not deleted. Check Seller Centre permissions and stock status.");
+    },
     updateOrder(id, changes) { return request(`orders?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: changes, owner: true, prefer: "return=minimal" }); },
     upsertProduct(product) { return request("products?on_conflict=id", { method: "POST", body: product, owner: true, prefer: "resolution=merge-duplicates,return=minimal" }); }
   };
