@@ -214,3 +214,12 @@ values
   ('beadoodle-demo-daisy', 'DEMO · Daisy Daydream', 'Flower friends', 'Demo listing only — replace or archive when your real products are ready.', 16.00, 10, 'Active'),
   ('beadoodle-demo-cherry', 'DEMO · Cherry Sweetheart', 'Fruit & treats', 'Demo listing only — replace or archive when your real products are ready.', 18.00, 10, 'Active')
 on conflict (id) do nothing;
+
+-- For an existing project, apply this block after granting the owner
+-- beadoodle_order_admin: true in that user's Supabase app_metadata.
+grant delete on public.orders to authenticated;
+drop policy if exists "Seller can delete orders without stock deductions" on public.orders;
+create policy "Seller can delete orders without stock deductions" on public.orders
+  for delete to authenticated
+  using (stock_deducted is false
+    and auth.jwt() -> 'app_metadata' @> '{"beadoodle_order_admin": true}'::jsonb);
