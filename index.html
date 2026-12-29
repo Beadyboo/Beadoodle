@@ -48,6 +48,22 @@ body{background:var(--paper);color:var(--ink);font-family:Inter,ui-sans-serif,sy
   #shopGate h1{font:500 clamp(30px,6vw,48px) Georgia,serif;margin:14px 0 8px}
   #shopGate p{color:var(--muted);margin:0 0 18px}
   #sellerPreviewNotice a{color:inherit;font-weight:800}
+</style><style>
+.product-art .pill{z-index:1;pointer-events:none}
+.product-photo{position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:#fff5f8;border-radius:inherit;cursor:zoom-in;overflow:hidden}
+.product-photo img{width:100%;height:100%;object-fit:contain;display:block}
+.product-photo .photo-hint{position:absolute;bottom:8px;right:8px;padding:5px 9px;border-radius:99px;background:#fffef5eb;color:var(--ink);font-size:11px;font-weight:800}
+.photo-dialog{width:min(900px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);border:1px solid var(--border);border-radius:20px;padding:14px;color:var(--ink);background:#fffaf8;box-shadow:var(--shadow);overflow:hidden}
+.photo-dialog::backdrop{background:#281c25b8}
+.photo-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 10px}
+.photo-dialog header h2{margin:0;font-size:18px;overflow-wrap:anywhere}
+.photo-dialog .photo-stage{height:min(66dvh,620px);width:100%;overflow:auto;overscroll-behavior:contain;border-radius:12px;background:#f3e9ed;touch-action:pan-x pan-y}
+.photo-dialog .photo-canvas{min-width:100%;min-height:100%;width:max-content;display:grid;place-items:center;padding:6px;box-sizing:border-box}
+.photo-dialog img{display:block;max-width:none;max-height:none}
+.photo-tools{display:flex;justify-content:center;align-items:center;gap:8px;padding-top:10px;flex-wrap:wrap}
+.photo-tools .btn{min-width:48px;min-height:44px;padding:0 12px}
+.photo-tools .btn:disabled{opacity:.45;cursor:default}
+@media(max-width:600px){.photo-dialog{padding:10px}.photo-dialog .photo-stage{height:60dvh}}
 </style></head><body>
 <main id="shopGate" aria-live="polite">
   <div>
@@ -77,6 +93,12 @@ body{background:var(--paper);color:var(--ink);font-family:Inter,ui-sans-serif,sy
   <div class="total"><span>Shipping</span><span id="deliveryAmount">—</span></div>
   <div class="total"><span>Order total</span><span id="deliveryTotal">—</span></div>
 </div><p class="shipping-note"><strong>Shipping day: Friday</strong><br>Orders are packed during the week and shipped every Friday. We’ll share your tracking details once your order is on its way.</p><h3>Your details</h3><form class="form" id="checkout"><label class="span2">Your name<input id="customerName" autocomplete="name" required></label><label>WhatsApp / phone<input id="customerPhone" type="tel" autocomplete="tel" minlength="3" maxlength="80" title="Enter a phone number with at least 3 characters." required></label><label>Email (optional)<input id="customerEmail" type="email" autocomplete="email"></label><label class="span2">Delivery address<textarea id="customerAddress" autocomplete="street-address" minlength="5" maxlength="500" title="Enter a delivery address between 5 and 500 characters." required></textarea></label><label class="span2" id="customNoteField" hidden>Custom request (optional)<textarea id="customNote" maxlength="500" placeholder="Colours, initials or a theme you would love" disabled></textarea><small>We’ll confirm your request before payment.</small></label><button class="btn primary" type="submit">Place order · <span id="checkoutTotal">RM 0.00</span></button></form><p class="privacy">Your order details are used to fulfil this purchase. Payment is arranged with Beadoodle after we confirm your order. No card details are collected here.</p></div><div class="confirmation" id="confirmation" hidden><div class="tick">✿</div><h2>Order received!</h2><p id="confirmationText">Thank you — your Beadoodle order is recorded.</p><div class="order-code-card"><span class="order-code-label">Your order number</span><strong class="order-code" id="confirmationCode">BD-7K4P-2AX9</strong><button class="btn secondary" type="button" id="copyOrderCode">Copy number</button></div><p class="confirmation-hint">Save this number to check your order later.</p><div class="confirmation-actions"><button class="btn secondary" type="button" id="checkOrderNow">Check my order</button><button class="btn primary" type="button" id="continueShopping">Keep browsing</button></div></div></aside></div><div class="toast" id="toast" role="status" hidden></div>
+<dialog class="photo-dialog" id="photoDialog" aria-labelledby="photoTitle">
+  <header><h2 id="photoTitle">Product picture</h2><button type="button" id="photoClose" class="btn secondary" aria-label="Close picture">×</button></header>
+  <div class="photo-stage" id="photoStage"><div class="photo-canvas"><img id="fullProductPhoto" alt=""></div></div>
+  <div class="photo-tools"><button type="button" class="btn secondary" id="photoMinus" aria-label="Zoom out">−</button><button type="button" class="btn secondary" id="photoReset" aria-label="Reset zoom">100%</button><button type="button" class="btn secondary" id="photoPlus" aria-label="Zoom in">+</button></div>
+  <p id="photoHint" style="text-align:center;font-size:12px;color:var(--muted);margin:8px 0 0">Use + / − to zoom, then scroll or swipe to explore.</p>
+</dialog>
 </div>
 <script>
 // Browser-safe Supabase project settings. Keep secret/service_role keys out of this file.
@@ -145,6 +167,9 @@ window.BEADOODLE_SUPABASE = {
       if (typeof rows?.[0]?.custom_enabled !== "boolean") throw new Error("Custom setting is unavailable.");
       return rows[0].custom_enabled;
     },
+    productPhotoUrl(path) {
+      return ready && /^[a-f0-9-]{36}\.jpg$/i.test(path || '') ? `${root}/storage/v1/object/public/beadoodle-product-photos/${encodeURIComponent(path)}` : '';
+    },
     async canPreviewShop() {
       return await request("rpc/beadoodle_can_preview_shop", { method: "POST", body: {}, owner: true }) === true;
     },
@@ -169,7 +194,39 @@ let sellerPreview = false;
 let storefrontOpen = false;
 let checkingAvailability = false;
 let customEnabled = false;
-const ORDER_KEY='beadoodle_private_orders_v1',PRODUCT_KEY='beadoodle_private_products_v1',CART_KEY=wantsSellerPreview?'beadoodle_seller_preview_cart_v1':'beadoodle_customer_cart_v1';let cloudProducts=null;const designs=[{id:'bd-daisy',name:'Daisy Daydream',category:'Flower friends',price:16,description:'A sunny daisy charm with a mix of soft pastel beads.',emoji:'🌼',tone:'sun'},{id:'bd-cherry',name:'Cherry Sweetheart',category:'Fruit & treats',price:18,description:'Cherry red details, cute hearts, and a little sweetness.',emoji:'🍒',tone:'rose'},{id:'bd-bloom',name:'Pastel Bloom',category:'Flower friends',price:17,description:'A gentle pastel strand with tiny flower accents.',emoji:'🌸',tone:'lav'},{id:'bd-smile',name:'Happy Face Mix',category:'Happy things',price:15,description:'A cheerful smiley charm for your everyday keys.',emoji:'😊',tone:'mint'},{id:'bd-strawberry',name:'Strawberry Picnic',category:'Fruit & treats',price:18,description:'A berry cute strawberry charm in pink and red.',emoji:'🍓',tone:'peach'},{id:'bd-stars',name:'Little Star',category:'Happy things',price:16,description:'Dreamy colours and a starry little sparkle.',emoji:'⭐',tone:'sky'}];let cart=load(CART_KEY),category='All',toastTimer;const $=id=>document.getElementById(id);function load(k){try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch{return []}}function saveCart(){localStorage.setItem(CART_KEY,JSON.stringify(cart))}function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function cash(v){return 'RM '+Number(v||0).toFixed(2)}function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2200)}function products(){if(window.beadoodleBackend?.ready){if(cloudProducts===null)return [];return cloudProducts.map(p=>({id:p.id,name:p.name,category:p.category||'Beaded keychains',price:Number(p.price),stock:Number(p.stock),description:p.description||'Handmade Beadoodle keychain, made with care.',emoji:'🧿',tone:'mint'}))}let owner=load(PRODUCT_KEY).filter(p=>p.status==='Active');return owner.length?owner.map(p=>({id:p.id,name:p.name,category:p.category||'Beaded keychains',price:Number(p.price),stock:Number(p.stock),description:p.description||'Handmade Beadoodle keychain, made with care.',emoji:'🧿',tone:'mint'})):designs}function draw(){const q=$('search').value.trim().toLowerCase();let list=products().filter(p=>(category==='All'||p.category===category)&&[p.name,p.category,p.description].join(' ').toLowerCase().includes(q));if($('sort').value==='low')list.sort((a,b)=>a.price-b.price);if($('sort').value==='high')list.sort((a,b)=>b.price-a.price);$('categories').innerHTML=['All',...new Set(products().map(p=>p.category))].map(c=>'<button class="chip '+(category===c?'active':'')+'" data-category="'+esc(c)+'">'+esc(c)+'</button>').join('');$('products').innerHTML=list.map(p=>'<article class="card"><div class="product-art '+esc(p.tone)+'"><span class="pill">Handmade ✿</span><span class="emoji">'+esc(p.emoji)+'</span></div><h3>'+esc(p.name)+'</h3><p>'+esc(p.description)+'</p><div class="price-row"><div class="price-stock"><span class="price">'+cash(p.price)+'</span><small class="stock">'+(Number.isFinite(p.stock)?(p.stock>0?'In stock: '+p.stock:'Out of stock'):'')+'</small></div><button class="add" data-add="'+esc(p.id)+'" '+(p.stock===0?'disabled':'')+'>＋ Add</button></div></article>').join('');$('empty').hidden=list.length>0;drawCart()}
+const ORDER_KEY='beadoodle_private_orders_v1',PRODUCT_KEY='beadoodle_private_products_v1',CART_KEY=wantsSellerPreview?'beadoodle_seller_preview_cart_v1':'beadoodle_customer_cart_v1';let cloudProducts=null;const designs=[{id:'bd-daisy',name:'Daisy Daydream',category:'Flower friends',price:16,description:'A sunny daisy charm with a mix of soft pastel beads.',emoji:'🌼',tone:'sun'},{id:'bd-cherry',name:'Cherry Sweetheart',category:'Fruit & treats',price:18,description:'Cherry red details, cute hearts, and a little sweetness.',emoji:'🍒',tone:'rose'},{id:'bd-bloom',name:'Pastel Bloom',category:'Flower friends',price:17,description:'A gentle pastel strand with tiny flower accents.',emoji:'🌸',tone:'lav'},{id:'bd-smile',name:'Happy Face Mix',category:'Happy things',price:15,description:'A cheerful smiley charm for your everyday keys.',emoji:'😊',tone:'mint'},{id:'bd-strawberry',name:'Strawberry Picnic',category:'Fruit & treats',price:18,description:'A berry cute strawberry charm in pink and red.',emoji:'🍓',tone:'peach'},{id:'bd-stars',name:'Little Star',category:'Happy things',price:16,description:'Dreamy colours and a starry little sparkle.',emoji:'⭐',tone:'sky'}];let cart=load(CART_KEY),category='All',toastTimer;const $=id=>document.getElementById(id);function load(k){try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch{return []}}function saveCart(){localStorage.setItem(CART_KEY,JSON.stringify(cart))}function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function cash(v){return 'RM '+Number(v||0).toFixed(2)}function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2200)}function products(){if(window.beadoodleBackend?.ready){if(cloudProducts===null)return [];return cloudProducts.map(p=>({id:p.id,name:p.name,category:p.category||'Beaded keychains',price:Number(p.price),stock:Number(p.stock),description:p.description||'Handmade Beadoodle keychain, made with care.',emoji:'🧿',tone:'mint',photo:window.beadoodleBackend?.productPhotoUrl(p.image_path)||''}))}let owner=load(PRODUCT_KEY).filter(p=>p.status==='Active');return owner.length?owner.map(p=>({id:p.id,name:p.name,category:p.category||'Beaded keychains',price:Number(p.price),stock:Number(p.stock),description:p.description||'Handmade Beadoodle keychain, made with care.',emoji:'🧿',tone:'mint',photo:window.beadoodleBackend?.productPhotoUrl(p.image_path)||''})):designs}function draw(){const q=$('search').value.trim().toLowerCase();let list=products().filter(p=>(category==='All'||p.category===category)&&[p.name,p.category,p.description].join(' ').toLowerCase().includes(q));if($('sort').value==='low')list.sort((a,b)=>a.price-b.price);if($('sort').value==='high')list.sort((a,b)=>b.price-a.price);$('categories').innerHTML=['All',...new Set(products().map(p=>p.category))].map(c=>'<button class="chip '+(category===c?'active':'')+'" data-category="'+esc(c)+'">'+esc(c)+'</button>').join('');$('products').innerHTML=list.map(p=>'<article class="card"><div class="product-art '+esc(p.tone)+'"><span class="pill">Handmade ✿</span>'+(p.photo?'<button class="product-photo" type="button" data-photo="'+esc(p.id)+'" aria-label="View picture of '+esc(p.name)+'"><img src="'+esc(p.photo)+'" alt="'+esc(p.name)+'" loading="lazy"><span class="photo-hint">🔍 Zoom</span></button>':'<span class="emoji">'+esc(p.emoji)+'</span>')+'</div><h3>'+esc(p.name)+'</h3><p>'+esc(p.description)+'</p><div class="price-row"><div class="price-stock"><span class="price">'+cash(p.price)+'</span><small class="stock">'+(Number.isFinite(p.stock)?(p.stock>0?'In stock: '+p.stock:'Out of stock'):'')+'</small></div><button class="add" data-add="'+esc(p.id)+'" '+(p.stock===0?'disabled':'')+'>＋ Add</button></div></article>').join('');$('empty').hidden=list.length>0;drawCart()}
+const photoDialog=$('photoDialog'),photoStage=$('photoStage'),fullPhoto=$('fullProductPhoto');
+let photoZoom=1,lastPhotoButton=null;
+function paintPhotoZoom(center=true) {
+  if(!photoDialog.open||!fullPhoto.naturalWidth||!fullPhoto.naturalHeight)return;
+  const x=(photoStage.scrollLeft+photoStage.clientWidth/2)/Math.max(1,photoStage.scrollWidth);
+  const y=(photoStage.scrollTop+photoStage.clientHeight/2)/Math.max(1,photoStage.scrollHeight);
+  const fit=Math.min(1,Math.max(1,photoStage.clientWidth-12)/fullPhoto.naturalWidth,Math.max(1,photoStage.clientHeight-12)/fullPhoto.naturalHeight);
+  fullPhoto.style.width=Math.round(fullPhoto.naturalWidth*fit*photoZoom)+'px';
+  fullPhoto.style.height=Math.round(fullPhoto.naturalHeight*fit*photoZoom)+'px';
+  $('photoReset').textContent=Math.round(photoZoom*100)+'%';
+  $('photoMinus').disabled=photoZoom<=1;$('photoPlus').disabled=photoZoom>=3;
+  if(center){photoStage.scrollLeft=x*photoStage.scrollWidth-photoStage.clientWidth/2;photoStage.scrollTop=y*photoStage.scrollHeight-photoStage.clientHeight/2}
+}
+function openProductPhoto(product,button) {
+  if(!product?.photo||photoDialog.open)return;
+  lastPhotoButton=button;photoZoom=1;fullPhoto.removeAttribute('src');fullPhoto.style.width='';fullPhoto.style.height='';
+  fullPhoto.alt=product.name;$('photoTitle').textContent=product.name;$('photoHint').textContent='Use + / − to zoom, then scroll or swipe to explore.';
+  $('photoReset').textContent='100%';$('photoMinus').disabled=true;$('photoPlus').disabled=true;
+  photoDialog.showModal();fullPhoto.src=product.photo;requestAnimationFrame(()=>paintPhotoZoom(false));
+}
+fullPhoto.addEventListener('load',()=>{paintPhotoZoom(false);photoStage.scrollLeft=0;photoStage.scrollTop=0});
+fullPhoto.addEventListener('error',()=>{$('photoHint').textContent='Picture could not load. Close this window and try again.'});
+$('photoPlus').addEventListener('click',()=>{photoZoom=Math.min(3,photoZoom+.25);paintPhotoZoom()});
+$('photoMinus').addEventListener('click',()=>{photoZoom=Math.max(1,photoZoom-.25);paintPhotoZoom()});
+$('photoReset').addEventListener('click',()=>{photoZoom=1;paintPhotoZoom(false);photoStage.scrollLeft=0;photoStage.scrollTop=0});
+$('photoClose').addEventListener('click',()=>photoDialog.close());
+photoDialog.addEventListener('click',e=>{if(e.target===photoDialog){const r=photoDialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)photoDialog.close()}});
+photoDialog.addEventListener('close',()=>{fullPhoto.removeAttribute('src');lastPhotoButton?.focus();lastPhotoButton=null});
+window.addEventListener('resize',()=>paintPhotoZoom());
+$('products').addEventListener('click',e=>{const button=e.target.closest('[data-photo]');if(button)openProductPhoto(products().find(p=>p.id===button.dataset.photo),button)});
+$('products').addEventListener('error',e=>{if(e.target.matches('.product-photo img')){const button=e.target.closest('.product-photo');if(button){button.disabled=true;button.innerHTML='<span class="emoji">🧿</span>';button.style.cursor='default'}}},true);
+
 function orderCode(){const bytes=new Uint8Array(8);crypto.getRandomValues(bytes);const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',chars=Array.from(bytes,b=>alphabet[b&31]).join('');return 'BD-'+chars.slice(0,4)+'-'+chars.slice(4)}let shippingRates = null;
 let shippingLoading = false;
 let shippingError = false;
@@ -271,7 +328,7 @@ async function checkShopAvailability() {
     $('shopContent').hidden = !showShop;
     $('shopGate').hidden = showShop;
     $('retryShop').hidden = showShop;
-    if (!showShop) closeCart();
+    if (!showShop) {closeCart();if(photoDialog.open)photoDialog.close();}
     checkingAvailability = false;
   }
 }
