@@ -48,6 +48,10 @@ body{background:var(--paper);color:var(--ink);font-family:Inter,ui-sans-serif,sy
   #shopGate h1{font:500 clamp(30px,6vw,48px) Georgia,serif;margin:14px 0 8px}
   #shopGate p{color:var(--muted);margin:0 0 18px}
   #sellerPreviewNotice a{color:inherit;font-weight:800}
+  #sellerPreviewNotice{background:#f5dce8;border-bottom:1px solid #dcaabd;padding:10px 14px;color:#73435a}
+  #sellerPreviewNotice .preview-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;margin-top:5px}
+  #sellerPreviewNotice button{border:0;padding:0;background:transparent;color:inherit;font:inherit;font-weight:800;text-decoration:underline}
+  #previewSignIn[hidden],#previewCheckoutMessage[hidden]{display:none!important}
 </style><style>
 .product-art .pill{z-index:1;pointer-events:none}
 .product-photo{position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:#fff5f8;border-radius:inherit;cursor:zoom-in;overflow:hidden}
@@ -98,10 +102,11 @@ body{background:var(--paper);color:var(--ink);font-family:Inter,ui-sans-serif,sy
     <h1 id="shopGateTitle">Opening Beadoodle…</h1>
     <p id="shopGateMessage"></p>
     <button class="btn" id="retryShop" type="button" hidden>Check again</button>
+    <a class="btn primary" id="previewSignIn" href="./seller.html?tab=shopController" style="display:inline-flex;align-items:center;text-decoration:none" hidden>Go to Seller Centre</a>
   </div>
 </main>
 <div id="shopContent" hidden>
-<div class="notice" id="sellerPreviewNotice" hidden>Seller preview · Checkout disabled · <a href="./seller.html">Back to Seller Centre</a></div>
+<div class="notice" id="sellerPreviewNotice" hidden><strong>🔒 Private seller preview</strong> · <span id="previewShopState"></span> · Checkout disabled<div class="preview-actions"><a href="./seller.html?tab=shopController">← Shop controller</a><a href="./seller.html?tab=products">🎀 Edit products</a><button type="button" id="refreshPreview">↻ Refresh preview</button></div></div>
 <div class="shop-top-frame" aria-hidden="true"></div><div class="notice">SHOP PREVIEW · SAMPLE DESIGNS AND PRICES · CONFIRM BEFORE LAUNCH</div>
 <header class="header"><div class="shell headrow"><a class="brand" href="#home"><span class="logo"><img src="./assets/beadoodle-profile-pastel.png" alt=""></span><span><strong>Beadoodle</strong></span></a><div class="head-actions"><a class="btn desktop-label" href="#catalog">Shop keychains</a><a class="btn desktop-label" href="#order-lookup">Check order</a><button class="btn cartbtn" id="openCart" aria-label="Open shopping bag">♡ <span class="desktop-label">Your bag</span><span class="count" id="cartCount">0</span></button></div></div></header>
 <main class="shell"><section class="hero" id="home"><div class="hero-copy"><span class="eyebrow">little handmade keepsakes</span><h1>A tiny charm<br>with a lot of you.</h1><p>Every bead placed, every knot pulled tight, with small details of care, so no two are quite the same.</p><a class="btn primary" href="#catalog">Find your new favourite&nbsp; ↓</a><div class="trust"><span>✿ 100% handmade</span><span>✧ Packed with care</span></div></div><div class="hero-art"><img src="./assets/beadoodle-profile-pastel.png" alt="Beadoodle" width="1254" height="1254"></div></section>
@@ -333,8 +338,8 @@ function drawCart(){const n=cart.reduce((s,x)=>s+x.quantity,0),total=cart.reduce
   $('deliveryAmount').textContent = fee === null ? '—' : cash(fee);
   $('deliveryTotal').textContent = fee === null ? '—' : cash(total + fee);
   $('checkoutTotal').textContent = shippingLoading || shippingError || (shippingRates && fee === null) ? '—' : cash(total + (fee ?? 0));
-  $('cartItems').innerHTML=cart.length?cart.map(x=>'<div class="cart-item"><div><strong>'+esc(x.name)+'</strong><small>'+cash(x.price)+' each</small></div><div class="quantity"><button data-qty="-1" data-id="'+esc(x.id)+'" aria-label="Remove one '+esc(x.name)+'">−</button><strong>'+x.quantity+'</strong><button data-qty="1" data-id="'+esc(x.id)+'" aria-label="Add one '+esc(x.name)+'">+</button></div></div>').join(''):'<div class="empty"><strong>Your bag is waiting for a little charm.</strong><p>Browse the collection and add a favourite.</p></div>';const disabled=!cart.length || shippingLoading || shippingError || checkoutBusy || (shippingRates && fee === null);$('checkout').querySelector('button[type=submit]').disabled=disabled;$('checkout').querySelector('button[type=submit]').style.opacity=disabled?'.55':'1'}function openCart(){ $('cartVeil').hidden=false;$('cartContent').hidden=false;$('confirmation').hidden=true;drawCart();refreshShippingRates()}function closeCart(){ $('cartVeil').hidden=true}document.addEventListener('click',e=>{const add=e.target.closest('[data-add]'),q=e.target.closest('[data-qty]'),cat=e.target.closest('[data-category]');if(add){const p=products().find(x=>x.id===add.dataset.add);if(!p)return;if(p.stock===0){addFeedback('This keychain is out of stock');return}const old=cart.find(x=>x.id===p.id);if(old&&Number.isFinite(p.stock)&&old.quantity>=p.stock){addFeedback('That is all the stock currently available');return}old?old.quantity++:cart.push({id:p.id,name:p.name,price:Number(p.price),quantity:1});saveCart();drawCart();if(productDetailDialog.open)productDetailDialog.close();toast('Added to your bag')}if(q){const item=cart.find(x=>x.id===q.dataset.id);if(item){item.quantity+=Number(q.dataset.qty);if(item.quantity<1)cart=cart.filter(x=>x.id!==item.id);saveCart();drawCart()}}if(cat){category=cat.dataset.category;draw()}});$('search').addEventListener('input',draw);$('sort').addEventListener('change',draw);$('openCart').addEventListener('click',openCart);$('mobileCart').addEventListener('click',e=>{e.preventDefault();openCart()});$('closeCart').addEventListener('click',closeCart);$('cartVeil').addEventListener('click',e=>{if(e.target===$('cartVeil'))closeCart()});$('copyOrderCode').addEventListener('click',async()=>{const code=$('confirmationCode').textContent;try{if(!navigator.clipboard?.writeText)throw new Error('Clipboard unavailable');await navigator.clipboard.writeText(code);toast('Order number copied')}catch{toast('Your order number is '+code)}});$('checkOrderNow').addEventListener('click',()=>{$('lookupCode').value=$('confirmationCode').textContent;closeCart();document.querySelector('#order-lookup').scrollIntoView({behavior:'smooth'});$('lookupForm').requestSubmit()});$('continueShopping').addEventListener('click',()=>{closeCart();document.querySelector('#catalog').scrollIntoView({behavior:'smooth'})});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCart()});
-$('checkout').addEventListener('submit',async e=>{e.preventDefault();if(sellerPreview || !storefrontOpen)return;const fee = currentDeliveryFee();
+  $('cartItems').innerHTML=cart.length?cart.map(x=>'<div class="cart-item"><div><strong>'+esc(x.name)+'</strong><small>'+cash(x.price)+' each</small></div><div class="quantity"><button data-qty="-1" data-id="'+esc(x.id)+'" aria-label="Remove one '+esc(x.name)+'">−</button><strong>'+x.quantity+'</strong><button data-qty="1" data-id="'+esc(x.id)+'" aria-label="Add one '+esc(x.name)+'">+</button></div></div>').join(''):'<div class="empty"><strong>Your bag is waiting for a little charm.</strong><p>Browse the collection and add a favourite.</p></div>';const disabled=wantsSellerPreview || !storefrontOpen || !cart.length || shippingLoading || shippingError || checkoutBusy || (shippingRates && fee === null);$('checkout').querySelector('button[type=submit]').disabled=disabled;$('checkout').querySelector('button[type=submit]').style.opacity=disabled?'.55':'1'}function openCart(){ $('cartVeil').hidden=false;$('cartContent').hidden=false;$('confirmation').hidden=true;drawCart();refreshShippingRates()}function closeCart(){ $('cartVeil').hidden=true}document.addEventListener('click',e=>{const add=e.target.closest('[data-add]'),q=e.target.closest('[data-qty]'),cat=e.target.closest('[data-category]');if(add){const p=products().find(x=>x.id===add.dataset.add);if(!p)return;if(p.stock===0){addFeedback('This keychain is out of stock');return}const old=cart.find(x=>x.id===p.id);if(old&&Number.isFinite(p.stock)&&old.quantity>=p.stock){addFeedback('That is all the stock currently available');return}old?old.quantity++:cart.push({id:p.id,name:p.name,price:Number(p.price),quantity:1});saveCart();drawCart();if(productDetailDialog.open)productDetailDialog.close();toast('Added to your bag')}if(q){const item=cart.find(x=>x.id===q.dataset.id);if(item){item.quantity+=Number(q.dataset.qty);if(item.quantity<1)cart=cart.filter(x=>x.id!==item.id);saveCart();drawCart()}}if(cat){category=cat.dataset.category;draw()}});$('search').addEventListener('input',draw);$('sort').addEventListener('change',draw);$('openCart').addEventListener('click',openCart);$('mobileCart').addEventListener('click',e=>{e.preventDefault();openCart()});$('closeCart').addEventListener('click',closeCart);$('cartVeil').addEventListener('click',e=>{if(e.target===$('cartVeil'))closeCart()});$('copyOrderCode').addEventListener('click',async()=>{const code=$('confirmationCode').textContent;try{if(!navigator.clipboard?.writeText)throw new Error('Clipboard unavailable');await navigator.clipboard.writeText(code);toast('Order number copied')}catch{toast('Your order number is '+code)}});$('checkOrderNow').addEventListener('click',()=>{$('lookupCode').value=$('confirmationCode').textContent;closeCart();document.querySelector('#order-lookup').scrollIntoView({behavior:'smooth'});$('lookupForm').requestSubmit()});$('continueShopping').addEventListener('click',()=>{closeCart();document.querySelector('#catalog').scrollIntoView({behavior:'smooth'})});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCart()});
+$('checkout').addEventListener('submit',async e=>{e.preventDefault();if(wantsSellerPreview || sellerPreview || !storefrontOpen)return;const fee = currentDeliveryFee();
   if (!cart.length || checkoutBusy || shippingLoading || shippingError || (shippingRates && fee === null)) return;
   checkoutBusy = true;
   drawCart();
@@ -381,39 +386,66 @@ $('customBtn').addEventListener('click', () => {
   openCart();
   $('customNote').focus();
 });
+async function refreshCatalog(backend, ownerPreview) {
+  if (!backend?.ready) return;
+  try {
+    const rows = ownerPreview
+      ? (await backend.listOwnerProducts()).filter(p=>p.status==='Active')
+      : await backend.listPublicProducts();
+    if (JSON.stringify(rows)!==JSON.stringify(cloudProducts)) {
+      cloudProducts=rows;draw();
+    }
+  } catch (error) {
+    if (cloudProducts===null) {cloudProducts=[];draw();}
+    if (ownerPreview) toast('Could not refresh products. Use Refresh preview to try again.');
+  }
+}
 async function checkShopAvailability() {
   if (checkingAvailability) return;
   checkingAvailability = true;
   const backend = window.beadoodleBackend;
+  let statusKnown = false;
+  sellerPreview = false;
+  storefrontOpen = false;
   try {
-    sellerPreview = Boolean(wantsSellerPreview && backend?.signedIn() && await backend.canPreviewShop().catch(() => false));
-    storefrontOpen = !backend?.ready || await backend.getShopOpen();
-    showCustom(backend?.ready ? await backend.getCustomEnabled().catch(() => false) : false);
-    $('shopGateTitle').textContent = 'Beadoodle is getting a little update';
-    $('shopGateMessage').textContent = 'The shop is temporarily closed. Please check back soon.';
-  } catch {
-    storefrontOpen = false;
-    showCustom(false);
-    $('shopGateTitle').textContent = 'Beadoodle is temporarily unavailable';
-    $('shopGateMessage').textContent = 'Please check again in a moment.';
+    // The preview parameter only requests owner mode. The authenticated RPC must authorize it.
+    if (wantsSellerPreview) {
+      sellerPreview = Boolean(backend?.ready && backend.signedIn() && await backend.canPreviewShop().catch(()=>false));
+    }
+    try {
+      storefrontOpen = !backend?.ready || await backend.getShopOpen();
+      statusKnown = true;
+    } catch {}
+    const showShop = wantsSellerPreview ? sellerPreview : storefrontOpen;
+    if (showShop) {
+      showCustom(backend?.ready ? await backend.getCustomEnabled().catch(()=>false) : false);
+      await refreshCatalog(backend,sellerPreview);
+    } else {
+      showCustom(false);
+      if (wantsSellerPreview && cloudProducts!==null) {cloudProducts=null;draw();}
+    }
+    $('shopGateTitle').textContent = wantsSellerPreview ? 'Private seller preview' : statusKnown ? 'Beadoodle is getting a little update' : 'Beadoodle is temporarily unavailable';
+    $('shopGateMessage').textContent = wantsSellerPreview ? 'Sign in to your Seller Centre and select Preview customer shop. Only the shop owner can preview a closed shop.' : statusKnown ? 'The shop is temporarily closed. Please check back soon.' : 'Please check again in a moment.';
   } finally {
-    const showShop = storefrontOpen || sellerPreview;
+    const showShop = wantsSellerPreview ? sellerPreview : storefrontOpen;
     $('sellerPreviewNotice').hidden = !sellerPreview;
-    $('checkout').querySelector('button[type="submit"]').disabled = sellerPreview;
+    $('previewShopState').textContent = !statusKnown ? 'Shop status unavailable' : storefrontOpen ? 'Shop open to customers' : 'Shop closed to customers';
+    $('previewSignIn').hidden = !wantsSellerPreview || showShop;
     $('shopContent').hidden = !showShop;
     $('shopGate').hidden = showShop;
     $('retryShop').hidden = showShop;
     if (!showShop) {closeCart();if(photoDialog.open)photoDialog.close();if(productDetailDialog.open)productDetailDialog.close();}
+    drawCart();
     checkingAvailability = false;
   }
 }
 $('retryShop').addEventListener('click', checkShopAvailability);
+$('refreshPreview').addEventListener('click', checkShopAvailability);
 window.addEventListener('pageshow', checkShopAvailability);
 window.addEventListener('focus', checkShopAvailability);
 if (window.beadoodleBackend?.ready) setInterval(() => {
   if (document.visibilityState === 'visible') void checkShopAvailability();
 }, 20000);
 void checkShopAvailability();
-if(window.beadoodleBackend?.ready){window.beadoodleBackend.listPublicProducts().then(rows=>{cloudProducts=rows;draw()}).catch(err=>{cloudProducts=[];draw();toast('Catalog unavailable: '+err.message)})}
 </script></body></html>
 
